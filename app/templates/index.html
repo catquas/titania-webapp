@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Polars + FastAPI App</title>
+    <title>Tracker and Tasks</title>
     <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}">
 </head>
 <body>
-    <h1>Data from PostgreSQL</h1>
+    <h1>Tracker and Tasks</h1>
     <table>
         <thead>
             <tr>
@@ -18,11 +18,32 @@
             {% for row in rows %}
             <tr>
                 {% for col in columns %}
-                <td>{{ row[col] }}</td>
+                    {% if col == 'task' %}
+                        <td>{{ row[col] | safe }}</td>
+                    {% elif col == 'completed' %}
+                        <td>
+                            {% if row[col] %}
+                                Yes
+                            {% else %}
+                                <form method="post" action="/complete-todo/{{ row['id'] }}">
+                                    <input type="checkbox" name="completed" value="true" onchange="this.form.submit()">
+                                </form>
+                            {% endif %}
+                        </td>
+                    {% else %}
+                        <td>{{ row[col] }}</td>
+                    {% endif %}
                 {% endfor %}
             </tr>
             {% endfor %}
         </tbody>
     </table>
+    <br>
+    <form method="post" action="/add-todo">
+        <label for="time">Time:</label>
+        <input type="text" id="time" name="time" required>
+        <label for="task">Task:</label>
+        <input type="text" id="task" name="task" required>
+        <button type="submit">Add Task</button>
 </body>
 </html>

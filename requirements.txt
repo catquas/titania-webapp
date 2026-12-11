@@ -1,6 +1,8 @@
+pyarrow
 fastapi
 uvicorn[standard]
 jinja2
 polars
 connectorx
 psycopg2-binary
+python-multipart
