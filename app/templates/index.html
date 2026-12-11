@@ -12,6 +12,7 @@
                 {% for col in columns %}
                 <th>{{ col }}</th>
                 {% endfor %}
+                <th>Delete</th>
             </tr>
         </thead>
         <tbody>
@@ -34,6 +35,11 @@
                         <td>{{ row[col] }}</td>
                     {% endif %}
                 {% endfor %}
+                <td>
+                    <form method="post" action="/delete-todo/{{ row['id'] }}">
+                        <button type="submit">Delete</button>
+                    </form>
+                </td>
             </tr>
             {% endfor %}
         </tbody>

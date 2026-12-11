@@ -18,7 +18,20 @@ templates = Jinja2Templates(directory=BASE_DIR / "templates")
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
     # Query PostgreSQL directly into a Polars DataFrame
-    query = "SELECT id, time, task, completed FROM todo;"
+    # query = "SELECT id, time, task, completed FROM todo;"
+
+    query = """
+    SELECT 
+        id,
+        task, 
+        time AS due,
+        completed, 
+        TO_CHAR(added AT TIME ZONE 'America/New_York', 'YYYY-MM-DD HH12:MI AM') AS added
+    FROM todo
+    ORDER BY id
+    """
+
+
     df = pl.read_database_uri(query=query, uri=DATABASE_URL)
     
     # Convert to a list of dicts for easy Jinja2 rendering
@@ -64,6 +77,25 @@ def mark_completed(todo_id: int):
             # %s placeholders for values of tuple (time, task)
             cur.execute(
                 "UPDATE todo SET completed = TRUE WHERE id = %s;",
+                (todo_id,)
+            )
+    # The 'with' blocks automatically commit the transaction and close the cursor/connection
+    return RedirectResponse(url="/", status_code=303)
+
+@app.post("/delete-todo/{todo_id}")
+def delete_todo(todo_id: int):
+    # Cannot just use database_url because pw contains %, so need 4 params for psycopg2.connect
+    with psycopg2.connect(
+        host="db",
+        database=os.getenv("POSTGRES_DB"),
+        user=os.getenv("POSTGRES_USER"),
+        password=os.getenv("POSTGRES_PASSWORD")
+    ) as conn:
+        with conn.cursor() as cur:
+            # Use parameterized queries to prevent SQL injection:
+            # %s placeholders for values of tuple (time, task)
+            cur.execute(
+                "DELETE FROM todo WHERE id = %s;",
                 (todo_id,)
             )
     # The 'with' blocks automatically commit the transaction and close the cursor/connection
