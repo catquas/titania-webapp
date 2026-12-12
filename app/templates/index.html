@@ -20,7 +20,7 @@
             <tr>
                 {% for col in columns %}
                     {% if col == 'task' %}
-                        <td>{{ row[col] | safe }}</td>
+                        <td>{{ row[col] | urlize }}</td>
                     {% elif col == 'completed' %}
                         <td>
                             {% if row[col] %}
@@ -51,5 +51,30 @@
         <label for="task">Task:</label>
         <input type="text" id="task" name="task" required>
         <button type="submit">Add Task</button>
+    </form>
+    <br>
+    <h2>Links</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>URL</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows2 %}
+            <tr>
+                {% for col in columns2 %}
+                    <td>{{ row[col] | urlize }}</td>
+                {% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <br>
+    <form method="post" action="/add-link">
+        <label for="url">URL:</label>
+        <input type="text" id="url" name="url" required>
+        <button type="submit">Add Link</button>
+    </form>
 </body>
 </html>

@@ -31,13 +31,45 @@ async def home(request: Request):
     ORDER BY id
     """
 
-
     df = pl.read_database_uri(query=query, uri=DATABASE_URL)
     
     # Convert to a list of dicts for easy Jinja2 rendering
     rows = df.to_dicts()
     columns = df.columns
 
+    query2 = """
+    SELECT url FROM links
+    ORDER BY id
+    """
+
+    df2 = pl.read_database_uri(query=query2, uri=DATABASE_URL)
+    
+    # Convert to a list of dicts for easy Jinja2 rendering
+    rows2 = df2.to_dicts()
+    columns2 = df2.columns
+
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={"rows": rows, "columns": columns, "rows2": rows2, "columns2": columns2}
+    )
+
+@app.post("/add-todo")
+def add_todo(time: str = Form(...), task: str = Form(...)):
+    # Cannot just use database_url because pw contains %, so need 4 params for psycopg2.connect
+    with psycopg2.connect(
+        host="db",
+        database=os.getenv("POSTGRES_DB"),
+        user=os.getenv("POSTGRES_USER"),
+        password=os.getenv("POSTGRES_PASSWORD")
+    ) as conn:
+        with conn.cursor() as cur:
+            # Use parameterized queries to prevent SQL injection:
+            # %s placeholders for values of tuple (time, task)
+            cur.execute(
+                "INSERT INTO todo (time, task) VALUES (%s, %s);",
+                (time, task)
+            )
     return templates.TemplateResponse(
         request=request,
         name="index.html",
@@ -97,6 +129,25 @@ def delete_todo(todo_id: int):
             cur.execute(
                 "DELETE FROM todo WHERE id = %s;",
                 (todo_id,)
+            )
+    # The 'with' blocks automatically commit the transaction and close the cursor/connection
+    return RedirectResponse(url="/", status_code=303)
+
+@app.post("/add-link")
+def add_link(url: str = Form(...)):
+    # Cannot just use database_url because pw contains %, so need 4 params for psycopg2.connect
+    with psycopg2.connect(
+        host="db",
+        database=os.getenv("POSTGRES_DB"),
+        user=os.getenv("POSTGRES_USER"),
+        password=os.getenv("POSTGRES_PASSWORD")
+    ) as conn:
+        with conn.cursor() as cur:
+            # Use parameterized queries to prevent SQL injection:
+            # %s placeholders for values of tuple (time, task)
+            cur.execute(
+                "INSERT INTO links (url) VALUES (%s);",
+                (url,)
             )
     # The 'with' blocks automatically commit the transaction and close the cursor/connection
     return RedirectResponse(url="/", status_code=303)
