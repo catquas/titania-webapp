@@ -6,3 +6,4 @@ polars
 connectorx
 psycopg2-binary
 python-multipart
+passlib[bcrypt]
