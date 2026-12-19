@@ -1,9 +1,13 @@
 import os
+import time
+import uuid
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
-import psycopg2
+
 import polars as pl
-from fastapi import FastAPI, Request, Form
-from fastapi.responses import HTMLResponse, RedirectResponse
+import psycopg2
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -11,143 +15,323 @@ BASE_DIR = Path(__file__).resolve().parent
 # database_url contains host, database, user, and password
 DATABASE_URL = os.getenv("DATABASE_URL")
 
-app = FastAPI()
+# Uploaded files live outside /code so uvicorn --reload never sees them
+UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "/data/uploads"))
+MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB
+CHUNK_SIZE = 1024 * 1024
+
+# Only these types are ever shown in the browser. Everything else (including
+# .html, .htm, .js, .svg) is served as a download with a generic content type,
+# so it can't run when opened from the site.
+IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+    ".avif": "image/avif",
+    ".ico": "image/x-icon",
+}
+PDF_TYPES = {".pdf": "application/pdf"}
+TEXT_EXTENSIONS = {
+    ".txt", ".md", ".csv", ".tsv", ".log", ".json", ".yaml", ".yml", ".ini",
+    ".cfg", ".conf", ".toml", ".py", ".ahk", ".sql", ".sh", ".bat", ".ps1",
+}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS todo (
+    id SERIAL PRIMARY KEY,
+    time TEXT,
+    task TEXT NOT NULL,
+    completed BOOLEAN NOT NULL DEFAULT FALSE,
+    added TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS links (
+    id SERIAL PRIMARY KEY,
+    url TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notes (
+    id SERIAL PRIMARY KEY,
+    content TEXT NOT NULL,
+    added TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS files (
+    id SERIAL PRIMARY KEY,
+    original_name TEXT NOT NULL,
+    stored_name TEXT NOT NULL UNIQUE,
+    size BIGINT NOT NULL,
+    uploaded TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+"""
+
+
+def get_conn():
+    # Cannot just use database_url because pw contains %, so need 4 params for psycopg2.connect
+    return psycopg2.connect(
+        host=os.getenv("POSTGRES_HOST", "db"),
+        port=os.getenv("POSTGRES_PORT", "5432"),
+        database=os.getenv("POSTGRES_DB"),
+        user=os.getenv("POSTGRES_USER"),
+        password=os.getenv("POSTGRES_PASSWORD"),
+    )
+
+
+def execute(sql: str, params: tuple = (), fetchone: bool = False):
+    """Run a write query with parameterized values (%s placeholders) and commit."""
+    with closing(get_conn()) as conn:
+        with conn, conn.cursor() as cur:
+            cur.execute(sql, params)
+            return cur.fetchone() if fetchone else None
+
+
+def query(sql: str) -> list[dict]:
+    """Query PostgreSQL directly into a Polars DataFrame, returned as a list of dicts."""
+    return pl.read_database_uri(query=sql, uri=DATABASE_URL).to_dicts()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    # The db container may still be starting, so retry for a bit
+    for attempt in range(15):
+        try:
+            execute(SCHEMA)
+            break
+        except psycopg2.OperationalError:
+            if attempt == 14:
+                raise
+            time.sleep(2)
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
+
+def human_size(num) -> str:
+    num = float(num or 0)
+    for unit in ("B", "KB", "MB", "GB"):
+        if num < 1024 or unit == "GB":
+            return f"{num:.0f} {unit}" if unit == "B" else f"{num:.1f} {unit}"
+        num /= 1024
+
+
+def file_kind(name: str) -> str:
+    ext = Path(name).suffix.lower()
+    if ext in IMAGE_TYPES:
+        return "image"
+    if ext in PDF_TYPES:
+        return "pdf"
+    if ext in TEXT_EXTENSIONS:
+        return "text"
+    return "download"
+
+
+templates.env.filters["human_size"] = human_size
+templates.env.filters["file_kind"] = file_kind
+
+MESSAGES = {
+    "too_large": "Upload is too large. The maximum is 100 MB.",
+    "no_file": "Choose a file to upload first.",
+}
+
+TS = "TO_CHAR({col} AT TIME ZONE 'America/New_York', 'YYYY-MM-DD HH12:MI AM')"
+
+
 @app.get("/", response_class=HTMLResponse)
-async def home(request: Request):
-    # Query PostgreSQL directly into a Polars DataFrame
-    # query = "SELECT id, time, task, completed FROM todo;"
-
-    query = """
-    SELECT 
-        id,
-        task, 
-        time AS due,
-        completed, 
-        TO_CHAR(added AT TIME ZONE 'America/New_York', 'YYYY-MM-DD HH12:MI AM') AS added
-    FROM todo
-    ORDER BY id
-    """
-
-    df = pl.read_database_uri(query=query, uri=DATABASE_URL)
-    
-    # Convert to a list of dicts for easy Jinja2 rendering
-    rows = df.to_dicts()
-    columns = df.columns
-
-    query2 = """
-    SELECT url FROM links
-    ORDER BY id
-    """
-
-    df2 = pl.read_database_uri(query=query2, uri=DATABASE_URL)
-    
-    # Convert to a list of dicts for easy Jinja2 rendering
-    rows2 = df2.to_dicts()
-    columns2 = df2.columns
+async def home(request: Request, msg: str | None = None):
+    todos = query(f"""
+        SELECT id, task, time AS due, completed, {TS.format(col='added')} AS added
+        FROM todo
+        ORDER BY id
+    """)
+    links = query("SELECT id, url FROM links ORDER BY id")
+    notes = query(f"""
+        SELECT id, content, {TS.format(col='added')} AS added
+        FROM notes
+        ORDER BY id DESC
+    """)
+    files = query(f"""
+        SELECT id, original_name, size, {TS.format(col='uploaded')} AS uploaded
+        FROM files
+        ORDER BY id DESC
+    """)
 
     return templates.TemplateResponse(
         request=request,
         name="index.html",
-        context={"rows": rows, "columns": columns, "rows2": rows2, "columns2": columns2}
+        context={
+            "open_todos": [t for t in todos if not t["completed"]],
+            "done_todos": [t for t in todos if t["completed"]],
+            "links": links,
+            "notes": notes,
+            "files": files,
+            "message": MESSAGES.get(msg or ""),
+            "max_upload_bytes": MAX_UPLOAD_BYTES,
+        },
     )
 
-@app.post("/add-todo")
-def add_todo(time: str = Form(...), task: str = Form(...)):
-    # Cannot just use database_url because pw contains %, so need 4 params for psycopg2.connect
-    with psycopg2.connect(
-        host="db",
-        database=os.getenv("POSTGRES_DB"),
-        user=os.getenv("POSTGRES_USER"),
-        password=os.getenv("POSTGRES_PASSWORD")
-    ) as conn:
-        with conn.cursor() as cur:
-            # Use parameterized queries to prevent SQL injection:
-            # %s placeholders for values of tuple (time, task)
-            cur.execute(
-                "INSERT INTO todo (time, task) VALUES (%s, %s);",
-                (time, task)
-            )
-    return templates.TemplateResponse(
-        request=request,
-        name="index.html",
-        context={"rows": rows, "columns": columns}
-    )
+
+def back(section: str, msg: str | None = None) -> RedirectResponse:
+    url = "/" + (f"?msg={msg}" if msg else "") + f"#{section}"
+    return RedirectResponse(url=url, status_code=303)
+
+
+# ---------- Todos ----------
 
 @app.post("/add-todo")
-def add_todo(time: str = Form(...), task: str = Form(...)):
-    # Cannot just use database_url because pw contains %, so need 4 params for psycopg2.connect
-    with psycopg2.connect(
-        host="db",
-        database=os.getenv("POSTGRES_DB"),
-        user=os.getenv("POSTGRES_USER"),
-        password=os.getenv("POSTGRES_PASSWORD")
-    ) as conn:
-        with conn.cursor() as cur:
-            # Use parameterized queries to prevent SQL injection:
-            # %s placeholders for values of tuple (time, task)
-            cur.execute(
-                "INSERT INTO todo (time, task) VALUES (%s, %s);",
-                (time, task)
-            )
-    # The 'with' blocks automatically commit the transaction and close the cursor/connection
-    return RedirectResponse(url="/", status_code=303)
+def add_todo(task: str = Form(...), time: str = Form("")):
+    execute("INSERT INTO todo (time, task) VALUES (%s, %s);", (time.strip(), task.strip()))
+    return back("todos")
+
 
 @app.post("/complete-todo/{todo_id}")
 def mark_completed(todo_id: int):
-    # Cannot just use database_url because pw contains %, so need 4 params for psycopg2.connect
-    with psycopg2.connect(
-        host="db",
-        database=os.getenv("POSTGRES_DB"),
-        user=os.getenv("POSTGRES_USER"),
-        password=os.getenv("POSTGRES_PASSWORD")
-    ) as conn:
-        with conn.cursor() as cur:
-            # Use parameterized queries to prevent SQL injection:
-            # %s placeholders for values of tuple (time, task)
-            cur.execute(
-                "UPDATE todo SET completed = TRUE WHERE id = %s;",
-                (todo_id,)
-            )
-    # The 'with' blocks automatically commit the transaction and close the cursor/connection
-    return RedirectResponse(url="/", status_code=303)
+    execute("UPDATE todo SET completed = TRUE WHERE id = %s;", (todo_id,))
+    return back("todos")
+
+
+@app.post("/uncomplete-todo/{todo_id}")
+def mark_uncompleted(todo_id: int):
+    execute("UPDATE todo SET completed = FALSE WHERE id = %s;", (todo_id,))
+    return back("todos")
+
 
 @app.post("/delete-todo/{todo_id}")
 def delete_todo(todo_id: int):
-    # Cannot just use database_url because pw contains %, so need 4 params for psycopg2.connect
-    with psycopg2.connect(
-        host="db",
-        database=os.getenv("POSTGRES_DB"),
-        user=os.getenv("POSTGRES_USER"),
-        password=os.getenv("POSTGRES_PASSWORD")
-    ) as conn:
-        with conn.cursor() as cur:
-            # Use parameterized queries to prevent SQL injection:
-            # %s placeholders for values of tuple (time, task)
-            cur.execute(
-                "DELETE FROM todo WHERE id = %s;",
-                (todo_id,)
-            )
-    # The 'with' blocks automatically commit the transaction and close the cursor/connection
-    return RedirectResponse(url="/", status_code=303)
+    execute("DELETE FROM todo WHERE id = %s;", (todo_id,))
+    return back("todos")
+
+
+# ---------- Notes ----------
+
+@app.post("/add-note")
+def add_note(content: str = Form(...)):
+    content = content.strip()
+    if content:
+        execute("INSERT INTO notes (content) VALUES (%s);", (content,))
+    return back("notes")
+
+
+@app.post("/delete-note/{note_id}")
+def delete_note(note_id: int):
+    execute("DELETE FROM notes WHERE id = %s;", (note_id,))
+    return back("notes")
+
+
+# ---------- Links ----------
 
 @app.post("/add-link")
 def add_link(url: str = Form(...)):
-    # Cannot just use database_url because pw contains %, so need 4 params for psycopg2.connect
-    with psycopg2.connect(
-        host="db",
-        database=os.getenv("POSTGRES_DB"),
-        user=os.getenv("POSTGRES_USER"),
-        password=os.getenv("POSTGRES_PASSWORD")
-    ) as conn:
-        with conn.cursor() as cur:
-            # Use parameterized queries to prevent SQL injection:
-            # %s placeholders for values of tuple (time, task)
-            cur.execute(
-                "INSERT INTO links (url) VALUES (%s);",
-                (url,)
-            )
-    # The 'with' blocks automatically commit the transaction and close the cursor/connection
-    return RedirectResponse(url="/", status_code=303)
+    execute("INSERT INTO links (url) VALUES (%s);", (url.strip(),))
+    return back("links")
+
+
+@app.post("/delete-link/{link_id}")
+def delete_link(link_id: int):
+    execute("DELETE FROM links WHERE id = %s;", (link_id,))
+    return back("links")
+
+
+# ---------- Files ----------
+
+@app.post("/upload")
+async def upload_files(request: Request, files: list[UploadFile] = File(...)):
+    # Reject obviously oversized requests early (allow a little multipart overhead)
+    length = request.headers.get("content-length")
+    if length and int(length) > MAX_UPLOAD_BYTES + 1024 * 1024:
+        return back("files", "too_large")
+
+    files = [f for f in files if f.filename]
+    if not files:
+        return back("files", "no_file")
+
+    saved: list[tuple[str, str, int]] = []
+    total = 0
+    try:
+        for upload in files:
+            stored_name = uuid.uuid4().hex
+            dest = UPLOAD_DIR / stored_name
+            size = 0
+            saved.append((Path(upload.filename).name, stored_name, 0))
+            with dest.open("wb") as out:
+                while chunk := await upload.read(CHUNK_SIZE):
+                    size += len(chunk)
+                    total += len(chunk)
+                    if total > MAX_UPLOAD_BYTES:
+                        raise ValueError("too_large")
+                    out.write(chunk)
+            saved[-1] = (saved[-1][0], stored_name, size)
+    except ValueError:
+        for _, stored_name, _ in saved:
+            (UPLOAD_DIR / stored_name).unlink(missing_ok=True)
+        return back("files", "too_large")
+
+    for original_name, stored_name, size in saved:
+        execute(
+            "INSERT INTO files (original_name, stored_name, size) VALUES (%s, %s, %s);",
+            (original_name, stored_name, size),
+        )
+    return back("files")
+
+
+def get_file(file_id: int) -> tuple[str, Path]:
+    row = execute(
+        "SELECT original_name, stored_name FROM files WHERE id = %s;", (file_id,), fetchone=True
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="File not found")
+    path = UPLOAD_DIR / row[1]
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="File missing from disk")
+    return row[0], path
+
+
+@app.get("/files/{file_id}/view")
+def view_file(file_id: int):
+    name, path = get_file(file_id)
+    kind = file_kind(name)
+    if kind == "download":
+        # Never render other types (HTML, JS, SVG, ...) in the browser
+        return download_file(file_id)
+
+    ext = Path(name).suffix.lower()
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if kind == "image":
+        media_type = IMAGE_TYPES[ext]
+        headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src 'self'"
+    elif kind == "pdf":
+        media_type = PDF_TYPES[ext]
+    else:
+        # Plain text so nothing in the file is ever interpreted as HTML
+        media_type = "text/plain; charset=utf-8"
+        headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+
+    return FileResponse(
+        path, media_type=media_type, filename=name,
+        content_disposition_type="inline", headers=headers,
+    )
+
+
+@app.get("/files/{file_id}/download")
+def download_file(file_id: int):
+    name, path = get_file(file_id)
+    return FileResponse(
+        path,
+        media_type="application/octet-stream",
+        filename=name,
+        content_disposition_type="attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.post("/delete-file/{file_id}")
+def delete_file(file_id: int):
+    row = execute(
+        "DELETE FROM files WHERE id = %s RETURNING stored_name;", (file_id,), fetchone=True
+    )
+    if row:
+        (UPLOAD_DIR / row[0]).unlink(missing_ok=True)
+    return back("files")
