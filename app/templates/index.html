@@ -56,6 +56,7 @@
     <div class="alert" role="alert">{{ message }}</div>
     {% endif %}
 
+    <div class="layout">
     <!-- Todos -->
     <section id="todos" class="card">
         <h2>Todos</h2>
@@ -93,6 +94,7 @@
         {% endif %}
     </section>
 
+    <div class="side">
     <!-- Notes -->
     <section id="notes" class="card">
         <h2>Notes</h2>
@@ -138,7 +140,18 @@
         <ul class="list">
             {% for link in links %}
             <li class="item">
-                <div class="item-body link-text">{{ link.url | urlize(60, target='_blank') }}</div>
+                {% set href = link.url | normalize_url %}
+                <div class="thumb link-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+                </div>
+                <div class="item-body">
+                    {% if link.title %}
+                    <a class="link-title" href="{{ href }}" target="_blank" rel="noopener">{{ link.title }}</a>
+                    <div class="link-url">{{ link.url }}</div>
+                    {% else %}
+                    <a class="link-title" href="{{ href }}" target="_blank" rel="noopener">{{ link.url }}</a>
+                    {% endif %}
+                </div>
                 <form method="post" action="/delete-link/{{ link.id }}" data-confirm="Delete this link?">
                     {{ trash('Delete link') }}
                 </form>
@@ -202,6 +215,8 @@
         <p class="empty">No files uploaded yet.</p>
         {% endif %}
     </section>
+    </div><!-- /side -->
+    </div><!-- /layout -->
 </main>
 </body>
 </html>

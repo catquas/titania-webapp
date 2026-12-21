@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager, closing
@@ -20,6 +21,7 @@ from .auth import (
     hash_token,
     verify_password,
 )
+from .link_titles import fetch_title, normalize_url
 
 BASE_DIR = Path(__file__).resolve().parent
 # database_url contains host, database, user, and password
@@ -73,6 +75,8 @@ CREATE TABLE IF NOT EXISTS links (
     id SERIAL PRIMARY KEY,
     url TEXT NOT NULL
 );
+-- NULL = title not fetched yet, '' = page had no title / couldn't be reached
+ALTER TABLE links ADD COLUMN IF NOT EXISTS title TEXT;
 CREATE TABLE IF NOT EXISTS notes (
     id SERIAL PRIMARY KEY,
     content TEXT NOT NULL,
@@ -117,7 +121,21 @@ async def lifespan(app: FastAPI):
             if attempt == 14:
                 raise
             time.sleep(2)
+    # Fill in titles for links saved before titles existed, without delaying startup
+    threading.Thread(target=backfill_link_titles, daemon=True).start()
     yield
+
+
+def backfill_link_titles():
+    with closing(get_conn()) as conn:
+        with conn, conn.cursor() as cur:
+            cur.execute("SELECT id, url FROM links WHERE title IS NULL;")
+            rows = cur.fetchall()
+    for link_id, url in rows:
+        execute(
+            "UPDATE links SET title = %s WHERE id = %s;",
+            (fetch_title(normalize_url(url)) or "", link_id),
+        )
 
 
 app = FastAPI(lifespan=lifespan)
@@ -146,6 +164,7 @@ def file_kind(name: str) -> str:
 
 templates.env.filters["human_size"] = human_size
 templates.env.filters["file_kind"] = file_kind
+templates.env.filters["normalize_url"] = normalize_url
 
 MESSAGES = {
     "too_large": "Upload is too large. The maximum is 100 MB.",
@@ -266,7 +285,7 @@ async def home(
         FROM todo
         ORDER BY id
     """)
-    links = query("SELECT id, url FROM links ORDER BY id")
+    links = query("SELECT id, url, title FROM links ORDER BY id")
     notes = query(f"""
         SELECT id, content, {TS.format(col='added')} AS added
         FROM notes
@@ -345,7 +364,9 @@ def delete_note(note_id: int, user: dict = Depends(get_current_user)):
 
 @app.post("/add-link")
 def add_link(url: str = Form(...), user: dict = Depends(get_current_user)):
-    execute("INSERT INTO links (url) VALUES (%s);", (url.strip(),))
+    url = normalize_url(url)
+    title = fetch_title(url) or ""
+    execute("INSERT INTO links (url, title) VALUES (%s, %s);", (url, title))
     return back("links")
 
 
