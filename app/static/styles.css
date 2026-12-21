@@ -534,3 +534,11 @@ input[type=password]:focus {
     text-align: center;
 }
 .todo.is-done .todo-emoji { filter: grayscale(1); opacity: .6; }
+
+/* ---------- Large screens: wider page, equal columns ---------- */
+
+@media (min-width: 1600px) {
+    /* Room for long link titles and URLs; stays centered */
+    .wrap { max-width: 1760px; }
+    .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}

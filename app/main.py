@@ -142,6 +142,37 @@ def backfill_link_titles():
 app = FastAPI(lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
+STATIC_DIR = BASE_DIR / "static"
+
+
+def static_version(path: str) -> str:
+    """A version tag that changes whenever the file changes (its modification time).
+
+    Templates add it to CSS/JS links as ?v=..., so after an update browsers and
+    CDNs fetch the new file instead of reusing a cached old copy.
+    """
+    try:
+        return str(int((STATIC_DIR / path).stat().st_mtime))
+    except OSError:
+        return "0"
+
+
+templates.env.globals["static_version"] = static_version
+
+
+@app.middleware("http")
+async def cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        if "v" in request.query_params:
+            # Versioned URL: its contents never change, so it can be cached for good
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
+    else:
+        # Pages and files are per user: never store them in a shared cache (CDN/proxy)
+        response.headers.setdefault("Cache-Control", "private, no-store")
+    return response
 
 
 def human_size(num) -> str:

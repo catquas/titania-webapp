@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#4f46e5">
     <title>Tracker and Tasks</title>
-    <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}">
-    <script src="{{ url_for('static', path='theme.js') }}"></script>
-    <script src="{{ url_for('static', path='script.js') }}" defer></script>
+    <link rel="stylesheet" href="/static/styles.css?v={{ static_version('styles.css') }}">
+    <script src="/static/theme.js?v={{ static_version('theme.js') }}"></script>
+    <script src="/static/script.js?v={{ static_version('script.js') }}" defer></script>
 </head>
 <body>
 {% macro trash(label) -%}
