@@ -1,36 +1,36 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sign Up - Titania</title>
-    <style>
-        body { font-family: system-ui, sans-serif; max-width: 400px; margin: 4rem auto; padding: 0 1rem; }
-        form { display: flex; flex-direction: column; gap: 0.75rem; }
-        input, button { padding: 0.6rem; font-size: 1rem; }
-        button { cursor: pointer; }
-        .error { color: #b91c1c; background: #fee2e2; padding: 0.6rem; border-radius: 4px; }
-    </style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#4f46e5">
+    <title>Create account - Titania</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}">
 </head>
 <body>
-    <h1>Create Account</h1>
+<main class="auth-page">
+    <section class="card auth-card">
+        <h1>Create account</h1>
+        <p class="sub">Sign up to start tracking.</p>
 
-    {% if error %}
-        <p class="error">{{ error }}</p>
-    {% endif %}
+        {% if error %}
+        <div class="alert" role="alert">{{ error }}</div>
+        {% endif %}
 
-    <form method="post" action="/signup">
-        <label>
-            Username
-            <input type="text" name="username" required autofocus style="width: 100%; box-sizing: border-box;">
-        </label>
-        <label>
-            Password
-            <input type="password" name="password" required style="width: 100%; box-sizing: border-box;">
-        </label>
-        <button type="submit">Sign Up</button>
-    </form>
+        <form method="post" action="/signup" class="auth-form">
+            <label class="field">
+                <span>Username</span>
+                <input type="text" name="username" value="{{ username or '' }}" required autofocus autocomplete="username" autocapitalize="off">
+            </label>
+            <label class="field">
+                <span>Password</span>
+                <input type="password" name="password" required autocomplete="new-password">
+            </label>
+            <button type="submit" class="btn primary">Create account</button>
+        </form>
 
-    <p>Already have an account? <a href="/login">Log in</a></p>
+        <p class="switch">Already have an account? <a href="/login">Log in</a></p>
+    </section>
+</main>
 </body>
 </html>
