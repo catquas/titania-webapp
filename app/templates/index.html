@@ -1,91 +1,207 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#4f46e5">
     <title>Tracker and Tasks</title>
     <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}">
+    <script src="{{ url_for('static', path='script.js') }}" defer></script>
 </head>
 <body>
-    <h1>Tracker and Tasks</h1>
-    <table>
-        <thead>
-            <tr>
-                {% for col in columns %}
-                <th>{{ col }}</th>
-                {% endfor %}
-                <th>Delete</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for row in rows %}
-            <tr>
-                {% for col in columns %}
-                    {% if col == 'task' %}
-                        <td>{{ row[col] | urlize }}</td>
-                    {% elif col == 'completed' %}
-                        <td>
-                            {% if row[col] %}
-                                Yes
-                            {% else %}
-                                <form method="post" action="/complete-todo/{{ row['id'] }}">
-                                    <input type="checkbox" name="completed" value="true" onchange="this.form.submit()">
-                                </form>
-                            {% endif %}
-                        </td>
+{% macro trash(label) -%}
+<button type="submit" class="icon-btn danger" aria-label="{{ label }}" title="{{ label }}">
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6"/></svg>
+</button>
+{%- endmacro %}
+
+{% macro todo_item(row) -%}
+<li class="item todo {{ 'is-done' if row.completed }}">
+    <form method="post" action="/{{ 'uncomplete' if row.completed else 'complete' }}-todo/{{ row.id }}" class="check-form">
+        <input type="checkbox" class="check auto-submit" aria-label="Mark {{ 'not ' if row.completed }}completed" {{ 'checked' if row.completed }}>
+    </form>
+    <div class="item-body">
+        <div class="item-title">{{ row.task | urlize(40, target='_blank') }}</div>
+        <div class="meta">
+            {% if row.due %}<span class="chip">Due {{ row.due }}</span>{% endif %}
+            <span>Added {{ row.added }}</span>
+        </div>
+    </div>
+    <form method="post" action="/delete-todo/{{ row.id }}" data-confirm="Delete this task?">
+        {{ trash('Delete task') }}
+    </form>
+</li>
+{%- endmacro %}
+
+<header class="topbar">
+    <div class="wrap">
+        <div class="topbar-row">
+            <h1>Tracker and Tasks</h1>
+            <form method="post" action="/logout" class="logout">
+                <span class="who">{{ user.username }}</span>
+                <button type="submit" class="btn small">Log out</button>
+            </form>
+        </div>
+        <nav class="tabs" aria-label="Sections">
+            <a href="#todos">Todos <span class="count">{{ open_todos | length }}</span></a>
+            <a href="#notes">Notes <span class="count">{{ notes | length }}</span></a>
+            <a href="#links">Links <span class="count">{{ links | length }}</span></a>
+            <a href="#files">Files <span class="count">{{ files | length }}</span></a>
+        </nav>
+    </div>
+</header>
+
+<main class="wrap">
+    {% if message %}
+    <div class="alert" role="alert">{{ message }}</div>
+    {% endif %}
+
+    <!-- Todos -->
+    <section id="todos" class="card">
+        <h2>Todos</h2>
+        <form method="post" action="/add-todo" class="add-form todo-form">
+            <label class="field grow">
+                <span>Task</span>
+                <input type="text" name="task" required placeholder="What needs doing?" autocomplete="off">
+            </label>
+            <label class="field">
+                <span>Due</span>
+                <input type="text" name="time" placeholder="e.g. Fri 5pm" autocomplete="off">
+            </label>
+            <button type="submit" class="btn primary">Add task</button>
+        </form>
+
+        {% if open_todos %}
+        <ul class="list">
+            {% for row in open_todos %}{{ todo_item(row) }}{% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty">Nothing to do. Nice.</p>
+        {% endif %}
+
+        {% if done_todos %}
+        <details class="done-group">
+            <summary class="btn ghost">
+                <span class="when-closed">Show completed</span>
+                <span class="when-open">Hide completed</span>
+                <span class="count">{{ done_todos | length }}</span>
+            </summary>
+            <ul class="list">
+                {% for row in done_todos %}{{ todo_item(row) }}{% endfor %}
+            </ul>
+        </details>
+        {% endif %}
+    </section>
+
+    <!-- Notes -->
+    <section id="notes" class="card">
+        <h2>Notes</h2>
+        <form method="post" action="/add-note" class="add-form note-form">
+            <label class="field grow">
+                <span>New note</span>
+                <textarea name="content" rows="3" required placeholder="Write a note…"></textarea>
+            </label>
+            <button type="submit" class="btn primary">Add note</button>
+        </form>
+
+        {% if notes %}
+        <ul class="list notes">
+            {% for note in notes %}
+            <li class="item note">
+                <div class="item-body">
+                    <div class="note-text">{{ note.content | urlize(40, target='_blank') }}</div>
+                    <div class="meta"><span>{{ note.added }}</span></div>
+                </div>
+                <form method="post" action="/delete-note/{{ note.id }}" data-confirm="Delete this note?">
+                    {{ trash('Delete note') }}
+                </form>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty">No notes yet.</p>
+        {% endif %}
+    </section>
+
+    <!-- Links -->
+    <section id="links" class="card">
+        <h2>Links</h2>
+        <form method="post" action="/add-link" class="add-form">
+            <label class="field grow">
+                <span>URL</span>
+                <input type="text" name="url" required inputmode="url" placeholder="https://…" autocomplete="off" autocapitalize="off">
+            </label>
+            <button type="submit" class="btn primary">Add link</button>
+        </form>
+
+        {% if links %}
+        <ul class="list">
+            {% for link in links %}
+            <li class="item">
+                <div class="item-body link-text">{{ link.url | urlize(60, target='_blank') }}</div>
+                <form method="post" action="/delete-link/{{ link.id }}" data-confirm="Delete this link?">
+                    {{ trash('Delete link') }}
+                </form>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty">No links yet.</p>
+        {% endif %}
+    </section>
+
+    <!-- Files -->
+    <section id="files" class="card">
+        <h2>Files</h2>
+        <form method="post" action="/upload" enctype="multipart/form-data" class="upload-form" id="upload-form"
+              data-max-bytes="{{ max_upload_bytes }}">
+            <label class="dropzone" id="dropzone">
+                <input type="file" name="files" id="file-input" multiple required>
+                <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                <span class="dz-title" id="file-label">Tap to choose files, or drop them here</span>
+                <span class="dz-hint">Max 100 MB. Images, PDFs and text open in the browser; everything else (including HTML and JavaScript) is download-only.</span>
+            </label>
+            <div class="progress" id="upload-progress" hidden><div class="bar"></div></div>
+            <p class="error" id="upload-error" hidden></p>
+            <button type="submit" class="btn primary">Upload</button>
+        </form>
+
+        {% if files %}
+        <ul class="list">
+            {% for f in files %}
+            {% set kind = f.original_name | file_kind %}
+            <li class="item file">
+                <div class="thumb kind-{{ kind }}">
+                    {% if kind == 'image' %}
+                    <img src="/files/{{ f.id }}/view" alt="" loading="lazy">
                     {% else %}
-                        <td>{{ row[col] }}</td>
+                    <span>{{ (f.original_name.rsplit('.', 1)[1] if '.' in f.original_name else 'file')[:4] | upper }}</span>
                     {% endif %}
-                {% endfor %}
-                <td>
-                    <form method="post" action="/delete-todo/{{ row['id'] }}">
-                        <button type="submit">Delete</button>
-                    </form>
-                </td>
-            </tr>
+                </div>
+                <div class="item-body">
+                    <div class="item-title file-name">{{ f.original_name }}</div>
+                    <div class="meta">
+                        <span>{{ f.size | human_size }}</span>
+                        <span>{{ f.uploaded }}</span>
+                        {% if kind == 'download' %}<span class="chip">Download only</span>{% endif %}
+                    </div>
+                    <div class="file-actions">
+                        {% if kind != 'download' %}
+                        <a class="btn small" href="/files/{{ f.id }}/view" target="_blank" rel="noopener">View</a>
+                        {% endif %}
+                        <a class="btn small" href="/files/{{ f.id }}/download">Download</a>
+                    </div>
+                </div>
+                <form method="post" action="/delete-file/{{ f.id }}" data-confirm="Delete “{{ f.original_name }}”? This can't be undone.">
+                    {{ trash('Delete file') }}
+                </form>
+            </li>
             {% endfor %}
-        </tbody>
-    </table>
-    <br>
-    <form method="post" action="/add-todo">
-        <label for="time">Time:</label>
-        <input type="text" id="time" name="time" required>
-        <label for="task">Task:</label>
-        <input type="text" id="task" name="task" required>
-        <button type="submit">Add Task</button>
-    </form>
-    <br>
-    <h2>Links</h2>
-    <table>
-        <thead>
-            <tr>
-                <td>ID</td>
-                <th>URL</th>
-                <th>Delete</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for row in rows2 %}
-            <tr>
-                {% for col in columns2 %}
-                    <td>{{ row[col] | urlize }}</td>
-                {% endfor %}
-                <td>
-                    <form method="post" action="/delete-link/{{ row['id'] }}">
-                        <button type="submit">Delete</button>
-                    </form>
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    <br>
-    <form method="post" action="/add-link">
-        <label for="url">URL:</label>
-        <input type="text" id="url" name="url" required>
-        <button type="submit">Add Link</button>
-    </form>
-    <br>
-    <form method="post" action="/logout">
-        <button type="submit">Log out</button>
-    </form>
+        </ul>
+        {% else %}
+        <p class="empty">No files uploaded yet.</p>
+        {% endif %}
+    </section>
+</main>
 </body>
 </html>
