@@ -11,27 +11,30 @@
     --danger-soft: #fdecec;
     --done: #15803d;
     --done-soft: #ecf8f0;
+    --check-border: #a3a8c3;
     --radius: 14px;
     --shadow: 0 1px 2px rgba(20, 24, 60, .06), 0 4px 16px rgba(20, 24, 60, .05);
 }
 
-@media (prefers-color-scheme: dark) {
-    :root {
-        --bg: #0f1120;
-        --card: #181b2e;
-        --text: #e8e9f3;
-        --muted: #9a9eb8;
-        --border: #2a2e47;
-        --primary: #7c74ff;
-        --primary-hover: #948dff;
-        --primary-soft: #23244a;
-        --danger: #f26b6b;
-        --danger-soft: #3a1d24;
-        --done: #4ade80;
-        --done-soft: #16291f;
-        --shadow: none;
-    }
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0f1120;
+    --card: #181b2e;
+    --text: #e8e9f3;
+    --muted: #9a9eb8;
+    --border: #2a2e47;
+    --primary: #7c74ff;
+    --primary-hover: #948dff;
+    --primary-soft: #23244a;
+    --danger: #f26b6b;
+    --danger-soft: #3a1d24;
+    --done: #4ade80;
+    --done-soft: #16291f;
+    --check-border: #5d6385;
+    --shadow: none;
 }
+
+:root { color-scheme: light; }
 
 * { box-sizing: border-box; }
 
@@ -271,12 +274,34 @@ input[type=text]:focus, textarea:focus {
 /* Todos */
 .check-form { padding-top: 2px; }
 .check {
-    width: 22px;
-    height: 22px;
+    appearance: none;
+    -webkit-appearance: none;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
     margin: 0;
-    accent-color: var(--done);
+    border: 2px solid var(--check-border);
+    border-radius: 7px;
+    background: var(--card);
     cursor: pointer;
+    transition: background .12s, border-color .12s, box-shadow .12s;
 }
+.check::after {
+    content: "";
+    width: 6px;
+    height: 12px;
+    margin-top: -3px;
+    border: solid #fff;
+    border-width: 0 3px 3px 0;
+    transform: rotate(45deg) scale(0);
+    transition: transform .12s;
+}
+.check:hover { border-color: var(--done); box-shadow: 0 0 0 4px var(--done-soft); }
+.check:focus-visible { outline: none; border-color: var(--done); box-shadow: 0 0 0 4px var(--done-soft); }
+.check:checked { background: var(--done); border-color: var(--done); }
+.check:checked::after { transform: rotate(45deg) scale(1); }
 
 .done-group { margin-top: 10px; }
 .done-group > summary {
@@ -308,7 +333,22 @@ input[type=text]:focus, textarea:focus {
 .note-text { white-space: pre-wrap; }
 
 /* Links */
-.link-text { padding: 10px 0; }
+.link-icon { width: 36px; height: 36px; }
+.link-title {
+    display: block;
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--text);
+}
+.link-title:hover { color: var(--primary); text-decoration: underline; }
+.link-url {
+    margin-top: 2px;
+    font-size: .8rem;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 
 /* Files */
 .upload-form { display: grid; gap: 10px; margin-bottom: 14px; }
@@ -381,6 +421,10 @@ input[type=text]:focus, textarea:focus {
     .todo-form .field:not(.grow) { flex: 1 1 100%; }
 }
 
+@media (max-width: 420px) {
+    .who { display: none; }
+}
+
 /* ---------- Header row / auth ---------- */
 
 .topbar-row {
@@ -434,3 +478,58 @@ input[type=password]:focus {
     border-color: var(--primary);
     box-shadow: 0 0 0 3px var(--primary-soft);
 }
+
+/* ---------- Desktop: two columns, compact todos ---------- */
+
+@media (min-width: 1000px) {
+    .wrap { max-width: 1280px; padding: 0 24px; }
+
+    .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        gap: 18px;
+        align-items: start;
+    }
+    .layout .card { margin-bottom: 0; }
+    .side { display: grid; gap: 18px; }
+
+    /* Fit more todos on screen: one line per task where it fits */
+    .todo { padding: 7px 4px; align-items: center; }
+    .todo .check-form { padding-top: 0; }
+    .todo .item-body {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 12px;
+    }
+    .todo .item-title { flex: 1 1 260px; }
+    .todo .meta { margin-top: 0; flex-wrap: nowrap; white-space: nowrap; }
+    .todo .icon-btn { width: 34px; height: 34px; }
+}
+
+/* ---------- Theme switch and todo emoji ---------- */
+
+.theme-toggle {
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+}
+.theme-toggle:hover { border-color: var(--primary); color: var(--primary); }
+.theme-toggle .icon-sun { display: none; }
+:root[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
+:root[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
+.topbar-actions { display: flex; align-items: center; gap: 8px; padding-top: 6px; }
+.topbar-actions .logout { padding-top: 0; }
+.auth-card { position: relative; }
+.auth-card .theme-toggle { position: absolute; top: 14px; right: 14px; }
+
+.todo-emoji {
+    flex: 0 0 auto;
+    width: 1.6em;
+    font-size: 1.15rem;
+    line-height: 1.3;
+    text-align: center;
+}
+.todo.is-done .todo-emoji { filter: grayscale(1); opacity: .6; }
