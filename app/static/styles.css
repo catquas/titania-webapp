@@ -491,7 +491,8 @@ input[type=password]:focus {
         align-items: start;
     }
     .layout .card { margin-bottom: 0; }
-    .side { display: grid; gap: 18px; }
+    /* minmax(0, 1fr): long one-line link URLs must not widen the column */
+    .side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 
     /* Fit more todos on screen: one line per task where it fits */
     .todo { padding: 7px 4px; align-items: center; }
