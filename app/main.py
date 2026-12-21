@@ -22,6 +22,7 @@ from .auth import (
     verify_password,
 )
 from .link_titles import fetch_title, normalize_url
+from .todo_emoji import todo_emoji
 
 BASE_DIR = Path(__file__).resolve().parent
 # database_url contains host, database, user, and password
@@ -165,6 +166,7 @@ def file_kind(name: str) -> str:
 templates.env.filters["human_size"] = human_size
 templates.env.filters["file_kind"] = file_kind
 templates.env.filters["normalize_url"] = normalize_url
+templates.env.filters["todo_emoji"] = todo_emoji
 
 MESSAGES = {
     "too_large": "Upload is too large. The maximum is 100 MB.",

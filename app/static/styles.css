@@ -16,24 +16,25 @@
     --shadow: 0 1px 2px rgba(20, 24, 60, .06), 0 4px 16px rgba(20, 24, 60, .05);
 }
 
-@media (prefers-color-scheme: dark) {
-    :root {
-        --bg: #0f1120;
-        --card: #181b2e;
-        --text: #e8e9f3;
-        --muted: #9a9eb8;
-        --border: #2a2e47;
-        --primary: #7c74ff;
-        --primary-hover: #948dff;
-        --primary-soft: #23244a;
-        --danger: #f26b6b;
-        --danger-soft: #3a1d24;
-        --done: #4ade80;
-        --done-soft: #16291f;
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0f1120;
+    --card: #181b2e;
+    --text: #e8e9f3;
+    --muted: #9a9eb8;
+    --border: #2a2e47;
+    --primary: #7c74ff;
+    --primary-hover: #948dff;
+    --primary-soft: #23244a;
+    --danger: #f26b6b;
+    --danger-soft: #3a1d24;
+    --done: #4ade80;
+    --done-soft: #16291f;
     --check-border: #5d6385;
-        --shadow: none;
-    }
+    --shadow: none;
 }
+
+:root { color-scheme: light; }
 
 * { box-sizing: border-box; }
 
@@ -420,6 +421,10 @@ input[type=text]:focus, textarea:focus {
     .todo-form .field:not(.grow) { flex: 1 1 100%; }
 }
 
+@media (max-width: 420px) {
+    .who { display: none; }
+}
+
 /* ---------- Header row / auth ---------- */
 
 .topbar-row {
@@ -501,3 +506,30 @@ input[type=password]:focus {
     .todo .meta { margin-top: 0; flex-wrap: nowrap; white-space: nowrap; }
     .todo .icon-btn { width: 34px; height: 34px; }
 }
+
+/* ---------- Theme switch and todo emoji ---------- */
+
+.theme-toggle {
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+}
+.theme-toggle:hover { border-color: var(--primary); color: var(--primary); }
+.theme-toggle .icon-sun { display: none; }
+:root[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
+:root[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
+.topbar-actions { display: flex; align-items: center; gap: 8px; padding-top: 6px; }
+.topbar-actions .logout { padding-top: 0; }
+.auth-card { position: relative; }
+.auth-card .theme-toggle { position: absolute; top: 14px; right: 14px; }
+
+.todo-emoji {
+    flex: 0 0 auto;
+    width: 1.6em;
+    font-size: 1.15rem;
+    line-height: 1.3;
+    text-align: center;
+}
+.todo.is-done .todo-emoji { filter: grayscale(1); opacity: .6; }
